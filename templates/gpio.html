@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OrangePi AI Pro - GPIO 控制</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); min-height: 100vh; color: #fff; }
+        .card { background: rgba(255,255,255,0.1); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.2); border-radius: 16px; }
+        .nav-btn { background: linear-gradient(135deg, #11998e, #38ef7d); border: none; padding: 12px 24px; border-radius: 12px; color: #fff; font-weight: 600; transition: all 0.3s; }
+        .nav-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(17, 153, 142, 0.4); color: #fff; }
+
+        /* 40-Pin 可视化 */
+        .pin-header { background: #2d2d44; border-radius: 12px; padding: 20px; position: relative; }
+        .pin-header::before { content: ""; position: absolute; top: 50%; left: -8px; width: 16px; height: 60%; background: #3d3d5c; border-radius: 4px; transform: translateY(-50%); }
+        .pin-row { display: flex; justify-content: center; gap: 12px; margin: 6px 0; }
+        .pin { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; cursor: pointer; transition: all 0.2s; position: relative; border: 2px solid transparent; color: #fff; }
+        .pin:hover:not(.pin-disabled):not(.pin-cooldown) { transform: scale(1.2); z-index: 10; }
+        .pin-num { position: absolute; font-size: 9px; color: #ccc; font-weight: bold; }
+        .pin-num-left { right: 48px; }
+        .pin-num-right { left: 48px; }
+
+        /* 引脚类型颜色 */
+        .pin-pwr { background: #dc3545; box-shadow: 0 0 8px #dc3545; color: #fff; }
+        .pin-gnd { background: #1a1a1a; border-color: #666; color: #888; }
+        .pin-uart { background: #6c757d; border-color: #ffc107; color: #ffc107; }
+        .pin-gpio-high { background: #28a745; box-shadow: 0 0 12px #28a745, 0 0 20px rgba(40,167,69,0.5); color: #fff; }
+        .pin-gpio-low { background: #2d4a2d; border-color: #28a745; color: #8f8; }
+        .pin-gpio-err { background: #444; border-color: #666; color: #999; }
+        .pin-i2c { background: #17a2b8; border-color: #0dcaf0; color: #fff; }
+        .pin-spi { background: #6f42c1; border-color: #a855f7; color: #fff; }
+        .pin-pwm { background: #fd7e14; border-color: #ffc107; color: #fff; }
+        .pin-disabled { opacity: 0.6; cursor: not-allowed; }
+        .pin-cooldown { opacity: 0.5; cursor: wait; animation: cooldown-pulse 0.5s ease; }
+        @keyframes cooldown-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.9); } }
+
+        /* Tooltip */
+        .pin-tooltip { position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.95); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 12px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 100; }
+        .pin-tooltip::after { content: ""; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: rgba(0,0,0,0.95); }
+        .pin:hover .pin-tooltip { opacity: 1; }
+
+        /* 图例 */
+        .legend { display: flex; flex-wrap: wrap; gap: 15px; font-size: 12px; color: #ddd; }
+        .legend-item { display: flex; align-items: center; gap: 6px; }
+        .legend-dot { width: 14px; height: 14px; border-radius: 50%; }
+
+        /* 警告框 */
+        .warning-box { background: rgba(255, 193, 7, 0.15); border: 1px solid rgba(255, 193, 7, 0.4); border-radius: 12px; padding: 12px 16px; color: #ffc107; }
+
+        /* Toast 提示 */
+        .toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 1000; }
+        .custom-toast { background: rgba(0,0,0,0.9); color: #fff; padding: 12px 20px; border-radius: 8px; margin-top: 8px; animation: slideIn 0.3s ease; }
+        .custom-toast.error { border-left: 4px solid #dc3545; }
+        .custom-toast.success { border-left: 4px solid #28a745; }
+        .custom-toast.warning { border-left: 4px solid #ffc107; }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <!-- 页头 -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-1 text-white"><i class="bi bi-grid-3x3-gap me-2"></i>GPIO 控制</h3>
+            <span class="text-white-50">40-Pin 引脚图 · 点击可切换状态</span>
+        </div>
+        <a href="/" class="nav-btn text-decoration-none">
+            <i class="bi bi-speedometer2 me-2"></i>返回监控
+        </a>
+    </div>
+
+    <!-- 安全警告 -->
+    <div class="warning-box mb-4">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <strong>安全提示：</strong>操作 GPIO 前请确认硬件连接正确。快速点击已被限制（冷却 0.5 秒），避免短路风险。
+    </div>
+
+    <!-- 40-Pin GPIO -->
+    <div class="card p-4 mb-4">
+        <div class="d-flex justify-content-center mb-4">
+            <div class="pin-header" id="pinHeader">
+                <div class="text-center text-white-50 mb-2" style="font-size: 11px;">← USB 端口方向</div>
+            </div>
+        </div>
+
+        <!-- 图例 -->
+        <div class="legend justify-content-center">
+            <div class="legend-item"><div class="legend-dot pin-pwr"></div>电源 (3.3V/5V)</div>
+            <div class="legend-item"><div class="legend-dot pin-gnd"></div>接地 (GND)</div>
+            <div class="legend-item"><div class="legend-dot pin-gpio-high"></div>GPIO 高电平</div>
+            <div class="legend-item"><div class="legend-dot pin-gpio-low"></div>GPIO 低电平</div>
+            <div class="legend-item"><div class="legend-dot pin-i2c"></div>I2C</div>
+            <div class="legend-item"><div class="legend-dot pin-spi"></div>SPI</div>
+            <div class="legend-item"><div class="legend-dot pin-pwm"></div>PWM</div>
+            <div class="legend-item"><div class="legend-dot pin-uart"></div>UART (调试串口)</div>
+        </div>
+    </div>
+
+    <!-- 操作日志 -->
+    <div class="card p-3">
+        <h6 class="text-white mb-2"><i class="bi bi-terminal me-2"></i>操作日志</h6>
+        <div id="logArea" class="text-white-50" style="font-size: 12px; max-height: 120px; overflow-y: auto;">
+            <div>系统就绪，等待操作...</div>
+        </div>
+    </div>
+</div>
+
+<!-- Toast 容器 -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+let pinData = {};
+let pinCooldown = {};  // 记录每个引脚的冷却状态
+const COOLDOWN_MS = 500;  // 冷却时间（毫秒）
+
+function showToast(msg, type = 'success') {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = `custom-toast ${type}`;
+    toast.textContent = msg;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
+}
+
+function addLog(msg) {
+    const logArea = document.getElementById('logArea');
+    const time = new Date().toLocaleTimeString('zh-CN');
+    const div = document.createElement('div');
+    div.innerHTML = `<span class="text-white-50">[${time}]</span> ${msg}`;
+    logArea.insertBefore(div, logArea.firstChild);
+    // 限制日志数量
+    while (logArea.children.length > 20) {
+        logArea.removeChild(logArea.lastChild);
+    }
+}
+
+function getPinClass(p) {
+    if (p.type === 'pwr') return 'pin-pwr pin-disabled';
+    if (p.type === 'gnd') return 'pin-gnd pin-disabled';
+    if (p.type === 'uart') return 'pin-uart pin-disabled';
+    if (p.type === 'i2c') return p.value === 1 ? 'pin-i2c pin-gpio-high' : 'pin-i2c';
+    if (p.type === 'spi') return p.value === 1 ? 'pin-spi pin-gpio-high' : 'pin-spi';
+    if (p.type === 'pwm') return p.value === 1 ? 'pin-pwm pin-gpio-high' : 'pin-pwm';
+    if (p.type === 'gpio') {
+        if (p.value === 1) return 'pin-gpio-high';
+        if (p.value === 0) return 'pin-gpio-low';
+        return 'pin-gpio-err';
+    }
+    return '';
+}
+
+function renderPins() {
+    let html = '<div class="text-center text-white-50 mb-2" style="font-size: 11px;">← USB 端口方向</div>';
+    for (let row = 0; row < 20; row++) {
+        const leftNum = row * 2 + 1;
+        const rightNum = row * 2 + 2;
+        const left = pinData[leftNum] || {name: '?', type: 'gnd', safe: false};
+        const right = pinData[rightNum] || {name: '?', type: 'gnd', safe: false};
+
+        const leftCooldown = pinCooldown[leftNum] ? ' pin-cooldown' : '';
+        const rightCooldown = pinCooldown[rightNum] ? ' pin-cooldown' : '';
+
+        html += `<div class="pin-row">
+            <span class="pin-num pin-num-left">${leftNum}</span>
+            <div class="pin ${getPinClass(left)}${left.safe ? '' : ' pin-disabled'}${leftCooldown}" data-pin="${leftNum}" onclick="togglePin(${leftNum})">
+                <div class="pin-tooltip">Pin ${leftNum}: ${left.name}${left.gpio ? '<br>(' + left.gpio + ')' : ''}<br>状态: ${left.value === 1 ? '高电平' : left.value === 0 ? '低电平' : '不可用'}</div>
+            </div>
+            <div class="pin ${getPinClass(right)}${right.safe ? '' : ' pin-disabled'}${rightCooldown}" data-pin="${rightNum}" onclick="togglePin(${rightNum})">
+                <div class="pin-tooltip">Pin ${rightNum}: ${right.name}${right.gpio ? '<br>(' + right.gpio + ')' : ''}<br>状态: ${right.value === 1 ? '高电平' : right.value === 0 ? '低电平' : '不可用'}</div>
+            </div>
+            <span class="pin-num pin-num-right">${rightNum}</span>
+        </div>`;
+    }
+    document.getElementById('pinHeader').innerHTML = html;
+}
+
+function loadPins() {
+    fetch('/api/pins').then(r => r.json()).then(d => {
+        pinData = d;
+        renderPins();
+    }).catch(() => {
+        showToast('加载引脚状态失败', 'error');
+    });
+}
+
+function togglePin(num) {
+    const p = pinData[num];
+    if (!p || !p.safe) {
+        showToast('该引脚不可操作', 'warning');
+        return;
+    }
+
+    // 前端冷却检查
+    if (pinCooldown[num]) {
+        showToast('操作过快，请稍候', 'warning');
+        return;
+    }
+
+    const newVal = p.value === 1 ? 0 : 1;
+    const action = newVal === 1 ? '拉高' : '拉低';
+
+    // 设置冷却状态
+    pinCooldown[num] = true;
+    renderPins();
+
+    addLog(`<span class="text-info">Pin ${num} (${p.name})</span> ${action}中...`);
+
+    fetch(`/api/pins/${num}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value: newVal})
+    }).then(r => {
+        if (r.status === 429) {
+            return r.json().then(d => { throw new Error('操作过快，请等待 ' + d.wait.toFixed(1) + ' 秒'); });
+        }
+        if (!r.ok) {
+            return r.json().then(d => { throw new Error(d.error || '操作失败'); });
+        }
+        return r.json();
+    }).then(d => {
+        if (pinData[num]) {
+            pinData[num].value = d.value;
+            renderPins();
+        }
+        const state = d.value === 1 ? '高电平' : '低电平';
+        addLog(`<span class="text-success">Pin ${num} (${p.name})</span> 已切换为 <strong>${state}</strong>`);
+        showToast(`Pin ${num} 切换成功`, 'success');
+    }).catch(err => {
+        addLog(`<span class="text-danger">Pin ${num}</span> 操作失败: ${err.message}`);
+        showToast(err.message, 'error');
+    }).finally(() => {
+        // 冷却结束
+        setTimeout(() => {
+            pinCooldown[num] = false;
+            renderPins();
+        }, COOLDOWN_MS);
+    });
+}
+
+// 初始化
+loadPins();
+addLog('GPIO 控制面板已加载');
+
+// 定时刷新引脚状态（较慢频率，避免干扰操作）
+setInterval(loadPins, 5000);
+</script>
+</body>
+</html>

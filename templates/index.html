@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OrangePi AI Pro - 系统监控</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); min-height: 100vh; color: #fff; }
+        .card { background: rgba(255,255,255,0.1); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.2); border-radius: 16px; }
+        .card-title { color: #fff; }
+        .metric-value { font-size: 2.5rem; font-weight: 700; background: linear-gradient(90deg, #00d2ff, #3a7bd5); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .metric-label { color: #ccc; font-size: 0.9rem; }
+        .progress { height: 10px; background: rgba(255,255,255,0.1); border-radius: 5px; }
+        .icon-circle { width: 50px; height: 50px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+        .icon-ai { background: linear-gradient(135deg, #667eea, #764ba2); }
+        .icon-memory { background: linear-gradient(135deg, #11998e, #38ef7d); }
+        .icon-fan { background: linear-gradient(135deg, #fc4a1a, #f7b733); }
+        .icon-temp { background: linear-gradient(135deg, #eb3349, #f45c43); }
+        .progress-ai .progress-bar { background: linear-gradient(90deg, #667eea, #764ba2); }
+        .progress-memory .progress-bar { background: linear-gradient(90deg, #11998e, #38ef7d); }
+        .progress-fan .progress-bar { background: linear-gradient(90deg, #fc4a1a, #f7b733); }
+        .progress-temp .progress-bar { background: linear-gradient(90deg, #eb3349, #f45c43); }
+        .nav-btn { background: linear-gradient(135deg, #667eea, #764ba2); border: none; padding: 12px 24px; border-radius: 12px; color: #fff; font-weight: 600; transition: all 0.3s; }
+        .nav-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4); color: #fff; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #28a745; animation: pulse 2s infinite; display: inline-block; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .update-time { color: #aaa; }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <!-- 页头 -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-1"><i class="bi bi-cpu me-2"></i>OrangePi AI Pro</h3>
+            <div class="d-flex align-items-center gap-2">
+                <span class="status-dot"></span>
+                <span class="text-success">系统运行中</span>
+                <span class="update-time ms-2" id="updateTime">--</span>
+            </div>
+        </div>
+        <a href="/gpio" class="nav-btn text-decoration-none">
+            <i class="bi bi-grid-3x3-gap me-2"></i>GPIO 控制
+        </a>
+    </div>
+
+    <!-- NPU 监控卡片 -->
+    <div class="row g-3">
+        <!-- AI 算力 -->
+        <div class="col-md-6 col-lg-3">
+            <div class="card p-3 h-100">
+                <div class="d-flex align-items-center mb-3">
+                    <div class="icon-circle icon-ai me-3">
+                        <i class="bi bi-lightning-charge-fill text-white"></i>
+                    </div>
+                    <div>
+                        <div class="metric-label">AI 算力</div>
+                        <div class="text-white-50" style="font-size: 0.75rem;">NPU Core</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <span class="metric-value" id="aiUsage">--</span>
+                    <span class="text-white-50">%</span>
+                </div>
+                <div class="progress progress-ai">
+                    <div class="progress-bar" id="aiProgress" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 内存占用 -->
+        <div class="col-md-6 col-lg-3">
+            <div class="card p-3 h-100">
+                <div class="d-flex align-items-center mb-3">
+                    <div class="icon-circle icon-memory me-3">
+                        <i class="bi bi-memory text-white"></i>
+                    </div>
+                    <div>
+                        <div class="metric-label">内存占用</div>
+                        <div class="text-white-50" style="font-size: 0.75rem;">NPU Memory</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <span class="metric-value" id="memoryUsage">--</span>
+                    <span class="text-white-50">%</span>
+                </div>
+                <div class="progress progress-memory">
+                    <div class="progress-bar" id="memoryProgress" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 风扇转速 -->
+        <div class="col-md-6 col-lg-3">
+            <div class="card p-3 h-100">
+                <div class="d-flex align-items-center mb-3">
+                    <div class="icon-circle icon-fan me-3">
+                        <i class="bi bi-fan text-white"></i>
+                    </div>
+                    <div>
+                        <div class="metric-label">风扇转速</div>
+                        <div class="text-white-50" style="font-size: 0.75rem;">PWM Duty</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <span class="metric-value" id="fanSpeed">--</span>
+                    <span class="text-white-50">%</span>
+                </div>
+                <div class="progress progress-fan">
+                    <div class="progress-bar" id="fanProgress" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- NPU 温度 -->
+        <div class="col-md-6 col-lg-3">
+            <div class="card p-3 h-100">
+                <div class="d-flex align-items-center mb-3">
+                    <div class="icon-circle icon-temp me-3">
+                        <i class="bi bi-thermometer-half text-white"></i>
+                    </div>
+                    <div>
+                        <div class="metric-label">NPU 温度</div>
+                        <div class="text-white-50" style="font-size: 0.75rem;">Temperature</div>
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <span class="metric-value" id="temperature">--</span>
+                    <span class="text-white-50">°C</span>
+                </div>
+                <div class="progress progress-temp">
+                    <div class="progress-bar" id="tempProgress" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 设备树 -->
+    <div class="card p-3 mt-3">
+        <h6 class="text-white mb-3"><i class="bi bi-diagram-3 me-2"></i>设备树</h6>
+        <div id="deviceList" class="text-white"></div>
+    </div>
+
+    <!-- 页脚 -->
+    <div class="text-center mt-4 text-white-50">
+        <small>Orange Pi AI Pro · 华为昇腾 310B NPU</small>
+    </div>
+</div>
+
+<script>
+function updateStatus() {
+    fetch('/api/status').then(r => r.json()).then(d => {
+        document.getElementById('aiUsage').textContent = d.ai_usage;
+        document.getElementById('memoryUsage').textContent = d.memory_usage;
+        document.getElementById('fanSpeed').textContent = d.fan_speed;
+        document.getElementById('temperature').textContent = d.temperature;
+        document.getElementById('aiProgress').style.width = d.ai_usage + '%';
+        document.getElementById('memoryProgress').style.width = d.memory_usage + '%';
+        document.getElementById('fanProgress').style.width = d.fan_speed + '%';
+        document.getElementById('tempProgress').style.width = Math.min(d.temperature, 100) + '%';
+        document.getElementById('updateTime').textContent = '更新: ' + new Date().toLocaleTimeString('zh-CN');
+    }).catch(() => {
+        document.getElementById('updateTime').textContent = '连接失败...';
+    });
+}
+
+function loadDevices() {
+    fetch('/api/devices').then(r => r.json()).then(d => {
+        let html = d.devices.map(dev =>
+            `<span class="badge ${dev[2]==='detected'?'bg-success':'bg-secondary'} me-1 mb-1">${dev[0]}</span>`
+        ).join('');
+        document.getElementById('deviceList').innerHTML = html;
+    });
+}
+
+updateStatus();
+loadDevices();
+setInterval(updateStatus, 2000);
+</script>
+</body>
+</html>
